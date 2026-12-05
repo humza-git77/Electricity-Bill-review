@@ -17,6 +17,80 @@ Electricity-Bill-review/
 Dockerfile                   Builds both into one image          http://localhost:8080
 ```
 
+## Technologies used
+
+### Backend (`ElectricityBillReader/`)
+
+| Technology | Version | Used for |
+|---|---|---|
+| Java | 21 | Language; virtual threads run the summary and JSON extraction calls in parallel |
+| Spring Boot (Web MVC) | 4.1 | REST API (`/api/bills`), multipart uploads, serving the built UI in Docker |
+| Spring `RestClient` | (Spring Boot) | HTTP calls to OpenAI-compatible APIs |
+| Jackson | 3 (`tools.jackson`) | Parsing and writing the extracted bill JSON |
+| Anthropic Java SDK | 3.16 | Calling Claude models |
+| Maven | 3.9+ | Build and dependency management |
+| Spring Boot DevTools | (Spring Boot) | Auto-restart during local development |
+
+### Frontend (`frontend/`)
+
+| Technology | Version | Used for |
+|---|---|---|
+| React | 19 | User interface |
+| TypeScript | 7 | Type-checked UI code |
+| Vite | 8 | Dev server (with `/api` proxy to the backend) and production build |
+| react-markdown | 10 | Rendering the AI's Markdown summaries and answers |
+| oxlint | 1 | Linting |
+
+### Packaging
+
+| Technology | Used for |
+|---|---|
+| Docker (multi-stage build) | One image: Node 22 builds the UI, Maven + JDK 21 builds the jar, a Java 21 JRE (Alpine) runs it |
+
+### AI usage
+
+The app does not do OCR or parsing itself. Every bill is read by a multimodal (image-capable)
+AI model, behind one interface, `AiProvider` (`ai/AiProvider.java`). The `ai.provider` property
+picks the implementation:
+
+| Provider | Class | How it connects |
+|---|---|---|
+| Anthropic Claude (default) | `AnthropicProvider` | Official Anthropic Java SDK, Messages API. Default model `claude-opus-5-5` |
+| Any OpenAI-compatible API | `OpenAiCompatibleProvider` | `POST {base-url}/chat/completions` with the image as a base64 data URL. Works with OpenAI, Azure OpenAI, Ollama, Groq, OpenRouter, and others |
+
+**Where the AI is called**
+
+When a bill is uploaded, two AI calls run in parallel on the same image:
+
+1. **Summary** (`BillService`): returns a short Markdown summary with sections for billing period,
+   meter readings, units consumed, charges, taxes and duties, and amounts payable.
+2. **Structured extraction** (`BillExtractor`): returns one JSON object with a fixed schema
+   (provider, tariff, dates, readings, charges, taxes, adjustments, totals). The prompt says
+   to use `null` for anything missing or unreadable, never to guess. If the reply is not valid
+   JSON, the upload still succeeds and the record gets an `extraction_error` field. This JSON
+   is what `GET /api/bills/export.csv` exports.
+
+**Follow-up questions:** each bill has its own chat session (`BillSession`). The first message
+holds the bill image, so every question is answered with the bill and the earlier answers in context.
+
+**Guardrails in the prompts**
+
+- Answer only from what is printed on the bill; say plainly when a value is missing.
+- Never extract or repeat personal information (names, addresses, CNICs, phone numbers,
+  account/consumer/reference numbers, meter serials). Questions asking for these are declined.
+- If the image is not an electricity bill, say so.
+
+**Claude-specific features** (used only with `ai.provider=anthropic`)
+
+- **Prompt caching:** the image and conversation are cached, so follow-up questions cost less
+  and come back faster.
+- **Effort control:** `ai.anthropic.effort` (`low` to `max`) trades answer depth for speed and cost.
+- **Refusal handling:** if a safety classifier declines a request, the server can retry it on a
+  fallback model (`ai.anthropic.fallbacks`). Refusals from either provider reach the user as clear errors.
+
+**Error handling:** failed provider calls are mapped to authentication, rate-limit, refusal or
+other errors (`AiProviderException`), so the UI can show a useful message.
+
 There are two ways to run the app:
 
 - **[With Docker](#option-a-run-with-docker)**: one container serves the UI and the API. Only Docker is needed.
