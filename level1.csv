@@ -1,11 +1,4 @@
 bill_id,json
-IESCO_0002,
-IESCO_0003,
-IESCO_0005,
-KESC_0002,
-KESC_0003,
-KESC_0005,
-KESC_0006,
-LESCO_0001,
-LESCO_0002,
-LESCO_0008,
+IESCO_0003,"{""provider"":""IESCO"",""tariff"":""A-1A(01)"",""sanctioned_load_kw"":3,""bill_month"":""2026-09"",""reading_date"":""2026-09-27"",""issue_date"":""2026-09-28"",""due_date"":""2026-10-15"",""previous_reading"":12139,""current_reading"":12158,""units_consumed"":19,""charges"":[{""type"":""energy"",""amount"":2636},{""type"":""subsidy"",""amount"":-1393},{""type"":""fpa"",""amount"":172}],""total_charges"":1415,""taxes"":[{""type"":""other_tax"",""amount"":234}],""total_taxes"":234,""current_bill"":1649,""arrears"":0,""payable_within_due_date"":1649,""payable_after_due_date"":null}"
+KESC_0002,"{""provider"":""KE"",""tariff"":""M-R"",""sanctioned_load_kw"":3,""bill_month"":""2026-09"",""reading_date"":""2026-09-04"",""issue_date"":""2026-09-08"",""due_date"":""2026-09-22"",""previous_reading"":9935,""current_reading"":10094,""units_consumed"":159,""charges"":[{""type"":""fixed"",""amount"":900},{""type"":""energy"",""amount"":4596.69},{""type"":""quarterly_adjustment"",""amount"":-274.99},{""type"":""quarterly_adjustment"",""amount"":10.66},{""type"":""fpa"",""amount"":613.31},{""type"":""surcharge"",""amount"":513.57}],""total_charges"":6350.24,""taxes"":[{""type"":""electricity_duty"",""amount"":81.89},{""type"":""gst"",""amount"":1159.4},{""type"":""municipal_tax"",""amount"":20}],""total_taxes"":1261.29,""current_bill"":7620.53,""arrears"":-0.41,""payable_within_due_date"":7621,""payable_after_due_date"":8257}"
+LESCO_0001,"{""provider"":""LESCO"",""tariff"":""A-1A(01)"",""sanctioned_load_kw"":15,""bill_month"":""2026-09"",""reading_date"":""2026-09-18"",""issue_date"":null,""due_date"":""2026-09-28"",""previous_reading"":9919,""current_reading"":10107,""units_consumed"":188,""charges"":[{""type"":""energy"",""amount"":7347},{""type"":""subsidy"",""amount"":-566},{""type"":""surcharge"",""amount"":339}],""total_charges"":7120,""taxes"":[{""type"":""other_tax"",""amount"":1314}],""total_taxes"":1314,""current_bill"":8567,""arrears"":0,""payable_within_due_date"":8567,""payable_after_due_date"":8906}"

@@ -1,5 +1,5 @@
+# Demo : https://www.loom.com/share/d76a8a4417054262804d8dd5593f2351
 # Electricity Bill Review
-# Video Link to the Demo : https://www.loom.com/share/9fbdea90aa2d459e96a92a2adfc14f17
 
 Upload a picture of an electricity bill, get a plain-language summary, and ask follow-up questions about it.
 The bill's text is read with Tesseract OCR and then interpreted by an AI model chosen in
