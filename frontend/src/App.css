@@ -22,29 +22,7 @@
 }
 .download-link:hover { background: var(--accent-soft); }
 
-.questions-card {
-  max-width: 560px;
-  margin: 0 auto 28px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.questions-card h2 { margin: 0 0 4px; font-size: 1.1rem; }
-.questions-card .muted { margin: 0; font-size: 0.9rem; }
-.questions-card .error { margin: 0; }
-.questions-drop {
-  border: 2px dashed var(--border-strong);
-  border-radius: 12px;
-  padding: 16px;
-  text-align: center;
-  cursor: pointer;
-  transition: border-color 0.15s, background 0.15s;
-}
-.questions-drop:hover, .questions-drop.dragging, .questions-drop:focus-visible {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  outline: none;
-}
+.download-link + .download-link { margin-left: 8px; }
 
 .card {
   background: var(--surface);

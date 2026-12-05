@@ -13,7 +13,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -23,7 +25,7 @@ import java.util.concurrent.ConcurrentHashMap;
 @Service
 public class BillService {
 
-    static final String SYSTEM_PROMPT = """
+    private static final String SYSTEM_PROMPT = """
             You are an assistant that reads electricity bills from images.
             Read only the billing information: billing period, meter readings, units consumed,
             charges, taxes and payable amounts (and related dates such as the due date).
@@ -62,6 +64,8 @@ public class BillService {
     private final Map<String, BillSession> sessions = new ConcurrentHashMap<>();
     /** Extracted data for every uploaded bill; kept even after a bill's chat is closed. */
     private final List<BillRecord> records = new CopyOnWriteArrayList<>();
+    /** Questions asked in the chat, oldest first; kept even after a bill's chat is closed. */
+    private final List<AskedQuestion> asked = new CopyOnWriteArrayList<>();
 
     public BillService(AiProvider ai, BillExtractor extractor) {
         this.ai = ai;
@@ -94,8 +98,7 @@ public class BillService {
         }
 
         sessions.put(session.id(), session);
-        records.add(new BillRecord(session.id(), fileName, Instant.now(), extractor.toJson(extracted),
-                contentType, bytes));
+        records.add(new BillRecord(session.id(), fileName, Instant.now(), extractor.toJson(extracted)));
         return new UploadResult(session, summary, extracted);
     }
 
@@ -104,20 +107,68 @@ public class BillService {
         return List.copyOf(records);
     }
 
-    /** Asks a follow-up question about a previously uploaded bill. */
+    /**
+     * The latest upload for each CSV bill id (file name without extension), keyed in lower case,
+     * in order of upload. A file uploaded more than once keeps only its latest upload.
+     */
+    public Map<String, BillRecord> latestByBillId() {
+        Map<String, BillRecord> byId = new LinkedHashMap<>();
+        for (BillRecord r : records) { // oldest first, so later uploads win
+            String id = r.fileBillId().toLowerCase(Locale.ROOT);
+            if (id.isEmpty()) continue;
+            byId.remove(id); // re-insert so the order follows the latest upload
+            byId.put(id, r);
+        }
+        return byId;
+    }
+
+    /** A question asked in the chat about an uploaded bill, with the AI's answer. */
+    public record AskedQuestion(String fileBillId, String question, String answer) {}
+
+    /**
+     * Asks a follow-up question about a previously uploaded bill. Answered questions are recorded
+     * for the level2 CSV export, even after the bill's chat is closed.
+     */
     public String ask(String billId, String question) {
         BillSession session = find(billId)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown bill id: " + billId));
+        String answer;
         synchronized (session) {
-            return send(session, ChatMessage.user(question));
+            answer = send(session, ChatMessage.user(question));
         }
+        String fileBillId = BillRecord.fileBillId(session.fileName());
+        if (!fileBillId.isEmpty()) asked.add(new AskedQuestion(fileBillId, question, answer));
+        return answer;
+    }
+
+    /**
+     * Every question asked so far, grouped by CSV bill id (file name without extension, matched
+     * case-insensitively) in the order bills were first asked about, and within a bill in the order
+     * asked. Asking the same question again about the same bill keeps one row with the latest answer.
+     */
+    public Map<String, List<AskedQuestion>> askedQuestions() {
+        Map<String, Map<String, AskedQuestion>> byBill = new LinkedHashMap<>();
+        for (AskedQuestion q : asked) {
+            Map<String, AskedQuestion> questions =
+                    byBill.computeIfAbsent(q.fileBillId().toLowerCase(Locale.ROOT), k -> new LinkedHashMap<>());
+            String key = q.question().trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+            AskedQuestion first = questions.get(key);
+            // keep the bill id spelling and position of the first ask, with the latest answer
+            questions.put(key, first == null ? q : new AskedQuestion(first.fileBillId(), first.question(), q.answer()));
+        }
+        Map<String, List<AskedQuestion>> result = new LinkedHashMap<>();
+        byBill.forEach((id, questions) -> {
+            List<AskedQuestion> list = List.copyOf(questions.values());
+            result.put(list.getFirst().fileBillId(), list);
+        });
+        return result;
     }
 
     public Optional<BillSession> find(String billId) {
         return Optional.ofNullable(sessions.get(billId));
     }
 
-    /** Ends the bill's chat. Its extracted data stays in the CSV export. */
+    /** Ends the bill's chat. Its extracted data and asked questions stay in the CSV exports. */
     public void delete(String billId) {
         sessions.remove(billId);
     }

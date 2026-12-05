@@ -6,8 +6,11 @@ export interface UploadResponse {
   extracted: Record<string, unknown>
 }
 
-/** CSV of every uploaded bill (file name + extracted JSON). */
+/** level1.csv: bill_id (file name without extension) + extracted JSON, one row per uploaded bill. */
 export const EXPORT_CSV_URL = '/api/bills/export.csv'
+
+/** level2.csv: bill_id,question_id,question,answer for every question asked in the chat. */
+export const QUESTIONS_CSV_URL = '/api/bills/questions.csv'
 
 export interface AskResponse {
   question: string
@@ -42,29 +45,6 @@ export async function askQuestion(billId: string, question: string): Promise<Ask
     body: JSON.stringify({ question }),
   })
   return handle<AskResponse>(res)
-}
-
-/**
- * Uploads a questions CSV (bill_id,question_id,question,answer, e.g. level2.csv) and downloads it
- * back with answers filled in for every uploaded bill. Bills that were not uploaded keep an empty
- * answer. Throws with the server's message if the CSV is not in that format.
- */
-export async function downloadAnswersCsv(questions: File): Promise<void> {
-  const form = new FormData()
-  form.append('file', questions)
-  const res = await fetch('/api/bills/answers.csv', { method: 'POST', body: form })
-  if (!res.ok) await handle<never>(res)
-
-  const disposition = res.headers.get('Content-Disposition') ?? ''
-  const fileName = /filename="?([^";]+)"?/.exec(disposition)?.[1] ?? questions.name
-  const url = URL.createObjectURL(await res.blob())
-  const a = document.createElement('a')
-  a.href = url
-  a.download = fileName
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  URL.revokeObjectURL(url)
 }
 
 export async function deleteBill(billId: string): Promise<void> {

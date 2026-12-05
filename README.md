@@ -64,11 +64,12 @@ When a bill is uploaded, two AI calls run in parallel on the same image:
 
 1. **Summary** (`BillService`): returns a short Markdown summary with sections for billing period,
    meter readings, units consumed, charges, taxes and duties, and amounts payable.
-2. **Structured extraction** (`BillExtractor`): returns one JSON object with a fixed schema
-   (provider, tariff, dates, readings, charges, taxes, adjustments, totals). The prompt says
-   to use `null` for anything missing or unreadable, never to guess. If the reply is not valid
-   JSON, the upload still succeeds and the record gets an `extraction_error` field. This JSON
-   is what `GET /api/bills/export.csv` exports.
+2. **Structured extraction** (`BillExtractor`): returns one JSON object with a fixed body
+   (see [Bills CSV](#bills-csv-level1-format)). The prompt says to use `null` for anything
+   missing or unreadable, never to guess. The reply is then cleaned up on the server, so every
+   bill has exactly the same keys, in the same order, with the right value types. If the reply
+   is not valid JSON, the upload still succeeds and the record gets an `extraction_error` field.
+   This JSON is what `GET /api/bills/export.csv` exports.
 
 **Follow-up questions:** each bill has its own chat session (`BillSession`). The first message
 holds the bill image, so every question is answered with the bill and the earlier answers in context.
@@ -207,27 +208,72 @@ Other scripts: `npm run build` (production build to `frontend/dist`), `npm run l
 | Method | Path | Body | Response |
 |---|---|---|---|
 | `POST` | `/api/bills` | multipart `file` (PNG, also JPEG/WEBP, max 5 MB) | `{ billId, fileName, summary, extracted }` |
-| `GET` | `/api/bills/export.csv` | none | CSV: `file_name,bill_json`, one row per uploaded bill |
-| `POST` | `/api/bills/answers.csv` | multipart `file`: questions CSV (max 1 MB) | The same CSV with the `answer` column filled in (see below); `400` if the format is wrong |
+| `GET` | `/api/bills/export.csv` | none | `level1.csv`: `bill_id,json`, one row per uploaded bill (see below) |
+| `GET` | `/api/bills/questions.csv` | none | `level2.csv`: `bill_id,question_id,question,answer`, one row per question asked (see below) |
 | `POST` | `/api/bills/{billId}/questions` | `{ "question": "..." }` | `{ question, answer }` |
 | `DELETE` | `/api/bills/{billId}` | none | `204` |
 
 Errors return `{ "error": "..." }`.
 
-### Answering a questions CSV (e.g. `level2.csv`)
+### Bills CSV (level1 format)
 
-The **Answer a questions CSV** box in the UI uploads a CSV to `POST /api/bills/answers.csv` and
-downloads the answered file:
+The **Download level1.csv (uploaded bills)** link calls `GET /api/bills/export.csv` and downloads `level1.csv`
+with the columns `bill_id,json`:
 
-1. The CSV must have exactly the header `bill_id,question_id,question,answer`. Every row needs
-   4 columns and a non-empty `bill_id`, `question_id` and `question`, and a `bill_id` + `question_id`
-   pair may appear only once. Otherwise the request fails with `400` and a message saying what is wrong.
-2. Each `bill_id` is matched to an uploaded bill whose file name without its extension is the same
-   (case-insensitive). For example, `IESCO_0002` matches `IESCO_0002.png`. If a file was uploaded more than once, the latest upload is used.
-3. For every matched bill, all of its questions go to the AI in one request with the bill image.
-   Bills are answered in parallel, and answers are cached, so answering the same questions again is instant.
-4. The file is returned with the same name, columns, rows and order. Rows for bills that were not
-   uploaded keep an empty `answer`.
+- `bill_id` is the uploaded file name without its extension (`IESCO_0002.png` → `IESCO_0002`).
+  If a file was uploaded more than once, only its latest upload is included.
+- `json` is the extracted bill, always with this body (`null` when a value is not on the bill):
+
+```json
+{
+  "provider": "KE | LESCO | IESCO",
+  "tariff": "string",
+  "sanctioned_load_kw": "number",
+  "bill_month": "YYYY-MM",
+  "reading_date": "YYYY-MM-DD",
+  "issue_date": "YYYY-MM-DD",
+  "due_date": "YYYY-MM-DD",
+  "previous_reading": "number",
+  "current_reading": "number",
+  "units_consumed": "number",
+  "charges": [
+    { "type": "energy | fixed | fpa | quarterly_adjustment | surcharge | meter_rent | subsidy | other",
+      "amount": "number" }
+  ],
+  "total_charges": "number",
+  "taxes": [
+    { "type": "gst | electricity_duty | income_tax | municipal_tax | other_tax", "amount": "number" }
+  ],
+  "total_taxes": "number",
+  "current_bill": "number",
+  "arrears": "number",
+  "payable_within_due_date": "number",
+  "payable_after_due_date": "number"
+}
+```
+
+- `provider` is `KE` for K-Electric / KESC bills, and `null` for companies not in the list.
+- Dates that are not in the formats above become `null`.
+- Charge types outside the list become `other`, and tax types outside the list become `other_tax`.
+  Taxes and duties are listed under `taxes`, not `charges`. Credits and subsidies are negative amounts.
+- Totals and payable amounts are taken as printed on the bill, not calculated.
+
+### Asked questions CSV (level2 format)
+
+Every question you ask in the chat about an uploaded bill is recorded with the AI's answer. The
+**Download level2.csv (asked questions)** link calls `GET /api/bills/questions.csv` and downloads
+them all in one `level2.csv` with the columns `bill_id,question_id,question,answer`:
+
+- `bill_id` is the uploaded file name without its extension (`IESCO_0002.png` → `IESCO_0002`).
+  Only uploaded bills that you asked about are included.
+- `question_id` is `Q1`, `Q2`, ... for each bill, in the order the questions were asked.
+- `answer` is the AI's answer as shown in the chat. It may contain Markdown and line breaks, which
+  are quoted in the CSV.
+- Questions stay in the file after you click **Upload another**. If the same file is uploaded again,
+  its new questions are added under the same `bill_id`.
+- Asking the same question again about the same bill keeps one row, with the latest answer. Case and
+  extra spaces are ignored when comparing questions.
+- Questions that failed (for example a rate-limit error) are not recorded.
 
 ## Configuration
 
@@ -249,7 +295,7 @@ downloads the answered file:
 - **Personal information is not extracted:** names, addresses, CNICs, phone numbers and
   account/consumer/reference numbers are left out of the summary, and questions asking for them
   are declined (see the prompts in `BillService` and `BillExtractor`).
-- Bills and conversations are kept **in memory only** and are lost when the backend restarts.
+- Bills, conversations and asked questions are kept **in memory only** and are lost when the backend restarts.
 - The CSV export covers every bill uploaded since the backend started.
 
 ## Extending

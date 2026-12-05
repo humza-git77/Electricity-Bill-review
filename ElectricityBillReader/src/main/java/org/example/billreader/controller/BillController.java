@@ -9,7 +9,7 @@ import org.example.billreader.model.Dtos.UploadResponse;
 import org.example.billreader.service.BillRecord;
 import org.example.billreader.service.BillService;
 import org.example.billreader.service.BillSession;
-import org.example.billreader.service.QuestionnaireService;
+import org.example.billreader.service.Csv;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ContentDisposition;
@@ -22,9 +22,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
-import java.util.Locale;
-import java.time.LocalDate;
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/bills")
@@ -32,15 +30,12 @@ public class BillController {
 
     private static final Logger log = LoggerFactory.getLogger(BillController.class);
     private static final long MAX_IMAGE_BYTES = 5L * 1024 * 1024; // common provider image limit
-    private static final long MAX_QUESTIONS_BYTES = 1024L * 1024;
 
     private final BillService billService;
-    private final QuestionnaireService questionnaireService;
     private final AiProvider ai;
 
-    public BillController(BillService billService, QuestionnaireService questionnaireService, AiProvider ai) {
+    public BillController(BillService billService, AiProvider ai) {
         this.billService = billService;
-        this.questionnaireService = questionnaireService;
         this.ai = ai;
     }
 
@@ -64,51 +59,37 @@ public class BillController {
                 session.id(), session.fileName(), result.summary(), result.extracted()));
     }
 
-    /** CSV of every uploaded bill: file name and its extracted JSON. */
+    /**
+     * CSV in the level1.csv format, {@code bill_id,json}: one row per uploaded bill, where bill_id is
+     * the file name without extension and json is the extracted bill body. If a file was uploaded
+     * more than once, only its latest upload is included.
+     */
     @GetMapping(value = "/export.csv", produces = "text/csv")
     public ResponseEntity<byte[]> exportCsv() {
-        StringBuilder csv = new StringBuilder("\uFEFF"); // BOM so Excel reads UTF-8 (currency symbols)
-        csv.append("file_name,bill_json\r\n");
-        for (BillRecord r : billService.records()) {
-            csv.append(csvField(r.fileName())).append(',').append(csvField(r.json())).append("\r\n");
+        StringBuilder csv = new StringBuilder();
+        Csv.appendRow(csv, List.of("bill_id", "json"));
+        for (BillRecord r : billService.latestByBillId().values()) {
+            Csv.appendRow(csv, List.of(r.fileBillId(), r.json()));
         }
-        String name = "electricity-bills-" + LocalDate.now() + ".csv";
-        return ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION,
-                        ContentDisposition.attachment().filename(name).build().toString())
-                .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
-                .body(csv.toString().getBytes(StandardCharsets.UTF_8));
+        return csvDownload("level1.csv", csv);
     }
 
     /**
-     * Upload a questions CSV ({@code bill_id,question_id,question,answer}, e.g. level2.csv) and get it
-     * back with the answer column filled in by the AI for every uploaded bill; rows for bills that
-     * were not uploaded keep an empty answer. Returns 400 if the CSV is not in that format.
+     * CSV in the level2.csv format, {@code bill_id,question_id,question,answer}: every question asked
+     * in the chat about an uploaded bill, with the AI's answer. Question ids are Q1, Q2, ... per bill,
+     * in the order asked.
      */
-    @PostMapping(value = "/answers.csv", consumes = "multipart/form-data")
-    public ResponseEntity<?> answersCsv(@RequestParam("file") MultipartFile file) throws IOException {
-        if (file.isEmpty()) {
-            return bad("Please choose a questions CSV file.");
-        }
-        String name = file.getOriginalFilename() == null ? "" : Path.of(file.getOriginalFilename()).getFileName().toString();
-        if (!name.toLowerCase(Locale.ROOT).endsWith(".csv")) {
-            return bad("Please upload a .csv file.");
-        }
-        if (file.getSize() > MAX_QUESTIONS_BYTES) {
-            return bad("Questions CSV is larger than 1 MB.");
-        }
-
-        String csv;
-        try {
-            csv = questionnaireService.answer(new String(file.getBytes(), StandardCharsets.UTF_8));
-        } catch (IllegalArgumentException e) {
-            return bad(e.getMessage());
-        }
-        return ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION,
-                        ContentDisposition.attachment().filename(name).build().toString())
-                .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
-                .body(csv.getBytes(StandardCharsets.UTF_8));
+    @GetMapping(value = "/questions.csv", produces = "text/csv")
+    public ResponseEntity<byte[]> questionsCsv() {
+        StringBuilder csv = new StringBuilder();
+        Csv.appendRow(csv, List.of("bill_id", "question_id", "question", "answer"));
+        billService.askedQuestions().forEach((billId, questions) -> {
+            for (int i = 0; i < questions.size(); i++) {
+                BillService.AskedQuestion q = questions.get(i);
+                Csv.appendRow(csv, List.of(billId, "Q" + (i + 1), q.question(), q.answer()));
+            }
+        });
+        return csvDownload("level2.csv", csv);
     }
 
     /** Ask a question about an uploaded bill. Earlier questions and answers are kept as context. */
@@ -159,11 +140,12 @@ public class BillController {
         return ResponseEntity.unprocessableEntity().body(new ErrorResponse(e.getMessage()));
     }
 
-    /** RFC 4180 quoting; also neutralises spreadsheet formula injection in file names. */
-    private static String csvField(String value) {
-        String v = value == null ? "" : value;
-        if (!v.isEmpty() && "=+-@\t\r".indexOf(v.charAt(0)) >= 0) v = "'" + v;
-        return '"' + v.replace("\"", "\"\"") + '"';
+    private static ResponseEntity<byte[]> csvDownload(String fileName, CharSequence csv) {
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment().filename(fileName).build().toString())
+                .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                .body(csv.toString().getBytes(StandardCharsets.UTF_8));
     }
 
     private static ResponseEntity<ErrorResponse> bad(String msg) {
