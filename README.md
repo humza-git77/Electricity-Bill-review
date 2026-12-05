@@ -14,16 +14,77 @@ Electricity-Bill-review/
 │       ├── service/         Bill extraction, summaries, Q&A sessions
 │       └── model/           DTOs
 └── frontend/                React 19 + Vite + TypeScript UI    http://localhost:5173
+Dockerfile                   Builds both into one image          http://localhost:8080
 ```
 
-## Prerequisites
+There are two ways to run the app:
+
+- **[With Docker](#option-a-run-with-docker)**: one container serves the UI and the API. Only Docker is needed.
+- **[Without Docker](#option-b-run-without-docker-local-development)**: run the backend and frontend separately, with hot reload. Use this for development.
+
+## Option A: Run with Docker
+
+### Prerequisites
+
+- Docker (Docker Desktop on Windows/macOS)
+- An API key for the AI provider you choose
+
+### Build and run
+
+From the `Electricity-Bill-review/` root folder:
+
+```bash
+docker build -t electricity-bill-review .
+```
+
+Run with Claude (Anthropic):
+
+```bash
+docker run --rm -p 8080:8080 -e ANTHROPIC_API_KEY=sk-ant-... electricity-bill-review
+```
+
+Or with an OpenAI-compatible API:
+
+```bash
+docker run --rm -p 8080:8080 \
+  -e AI_PROVIDER=openai \
+  -e OPENAI_API_KEY=sk-... \
+  -e AI_OPENAI_MODEL=gpt-4o \
+  electricity-bill-review
+```
+
+Open http://localhost:8080.
+
+### How the image works
+
+The `Dockerfile` has three stages:
+
+1. **frontend**: `npm ci && npm run build` produces the static UI in `frontend/dist`.
+2. **backend**: the UI is copied into the backend's `static/` resources and `mvn package` builds one Spring Boot jar.
+3. **runtime**: a small Java 21 JRE image runs the jar as a non-root user on port 8080.
+
+The UI and `/api` are served from the same origin, so no proxy or CORS setup is needed.
+
+### Configuration in Docker
+
+- API keys are passed with `-e` at run time. They are never stored in the image.
+- Any property from `application.properties` can be set as an environment variable: uppercase it
+  and replace `.` and `-` with `_`. For example `ai.provider` → `AI_PROVIDER`,
+  `ai.anthropic.model` → `AI_ANTHROPIC_MODEL`, `ai.max-tokens` → `AI_MAX_TOKENS`.
+- To keep keys out of your shell history, put them in a `.env` file (already git-ignored and
+  docker-ignored) and run `docker run --rm -p 8080:8080 --env-file .env electricity-bill-review`.
+- JVM options can be passed with `-e JAVA_OPTS="-Xmx512m"`.
+- To reach a model running on your machine (e.g. Ollama) from the container, use
+  `-e AI_OPENAI_BASE_URL=http://host.docker.internal:11434/v1`.
+
+## Option B: Run without Docker (local development)
+
+### Prerequisites
 
 - Java 21+
 - Maven 3.9+ (or run from IntelliJ IDEA)
-- Node.js 20+ and npm
+- Node.js 20.19+ (or 22.12+) and npm
 - An API key for the AI provider you choose
-
-## Getting started
 
 ### 1. Backend
 

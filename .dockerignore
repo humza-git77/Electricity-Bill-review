@@ -1,0 +1,23 @@
+.git
+.gitignore
+.dockerignore
+Dockerfile
+**/README.md
+
+# Secrets
+.env
+.env.*
+**/*.local
+
+# Build output and dependencies (rebuilt inside the image)
+**/node_modules
+**/dist
+**/target
+
+# IDE / OS
+**/.idea
+**/.vscode
+**/*.iml
+**/.DS_Store
+**/Thumbs.db
+**/*.log
