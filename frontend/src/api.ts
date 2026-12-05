@@ -44,6 +44,29 @@ export async function askQuestion(billId: string, question: string): Promise<Ask
   return handle<AskResponse>(res)
 }
 
+/**
+ * Uploads a questions CSV (bill_id,question_id,question,answer, e.g. level2.csv) and downloads it
+ * back with answers filled in for every uploaded bill. Bills that were not uploaded keep an empty
+ * answer. Throws with the server's message if the CSV is not in that format.
+ */
+export async function downloadAnswersCsv(questions: File): Promise<void> {
+  const form = new FormData()
+  form.append('file', questions)
+  const res = await fetch('/api/bills/answers.csv', { method: 'POST', body: form })
+  if (!res.ok) await handle<never>(res)
+
+  const disposition = res.headers.get('Content-Disposition') ?? ''
+  const fileName = /filename="?([^";]+)"?/.exec(disposition)?.[1] ?? questions.name
+  const url = URL.createObjectURL(await res.blob())
+  const a = document.createElement('a')
+  a.href = url
+  a.download = fileName
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
+}
+
 export async function deleteBill(billId: string): Promise<void> {
   await fetch(`/api/bills/${encodeURIComponent(billId)}`, { method: 'DELETE' })
 }

@@ -9,6 +9,7 @@ import org.example.billreader.model.Dtos.UploadResponse;
 import org.example.billreader.service.BillRecord;
 import org.example.billreader.service.BillService;
 import org.example.billreader.service.BillSession;
+import org.example.billreader.service.QuestionnaireService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ContentDisposition;
@@ -21,6 +22,8 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.Locale;
 import java.time.LocalDate;
 
 @RestController
@@ -29,12 +32,15 @@ public class BillController {
 
     private static final Logger log = LoggerFactory.getLogger(BillController.class);
     private static final long MAX_IMAGE_BYTES = 5L * 1024 * 1024; // common provider image limit
+    private static final long MAX_QUESTIONS_BYTES = 1024L * 1024;
 
     private final BillService billService;
+    private final QuestionnaireService questionnaireService;
     private final AiProvider ai;
 
-    public BillController(BillService billService, AiProvider ai) {
+    public BillController(BillService billService, QuestionnaireService questionnaireService, AiProvider ai) {
         this.billService = billService;
+        this.questionnaireService = questionnaireService;
         this.ai = ai;
     }
 
@@ -72,6 +78,37 @@ public class BillController {
                         ContentDisposition.attachment().filename(name).build().toString())
                 .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
                 .body(csv.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Upload a questions CSV ({@code bill_id,question_id,question,answer}, e.g. level2.csv) and get it
+     * back with the answer column filled in by the AI for every uploaded bill; rows for bills that
+     * were not uploaded keep an empty answer. Returns 400 if the CSV is not in that format.
+     */
+    @PostMapping(value = "/answers.csv", consumes = "multipart/form-data")
+    public ResponseEntity<?> answersCsv(@RequestParam("file") MultipartFile file) throws IOException {
+        if (file.isEmpty()) {
+            return bad("Please choose a questions CSV file.");
+        }
+        String name = file.getOriginalFilename() == null ? "" : Path.of(file.getOriginalFilename()).getFileName().toString();
+        if (!name.toLowerCase(Locale.ROOT).endsWith(".csv")) {
+            return bad("Please upload a .csv file.");
+        }
+        if (file.getSize() > MAX_QUESTIONS_BYTES) {
+            return bad("Questions CSV is larger than 1 MB.");
+        }
+
+        String csv;
+        try {
+            csv = questionnaireService.answer(new String(file.getBytes(), StandardCharsets.UTF_8));
+        } catch (IllegalArgumentException e) {
+            return bad(e.getMessage());
+        }
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment().filename(name).build().toString())
+                .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                .body(csv.getBytes(StandardCharsets.UTF_8));
     }
 
     /** Ask a question about an uploaded bill. Earlier questions and answers are kept as context. */

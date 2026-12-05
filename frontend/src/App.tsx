@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { DragEvent, FormEvent } from 'react'
 import Markdown from 'react-markdown'
-import { EXPORT_CSV_URL, askQuestion, deleteBill, uploadBill } from './api'
+import { EXPORT_CSV_URL, askQuestion, deleteBill, downloadAnswersCsv, uploadBill } from './api'
 import type { UploadResponse } from './api'
 import './App.css'
 
@@ -28,6 +28,12 @@ function App() {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [question, setQuestion] = useState('')
   const [asking, setAsking] = useState(false)
+
+  const [answering, setAnswering] = useState(false)
+  const [answersError, setAnswersError] = useState<string | null>(null)
+  const [questionsFile, setQuestionsFile] = useState<File | null>(null)
+  const [questionsDragging, setQuestionsDragging] = useState(false)
+  const questionsInput = useRef<HTMLInputElement>(null)
 
   const fileInput = useRef<HTMLInputElement>(null)
   const chatEnd = useRef<HTMLDivElement>(null)
@@ -88,6 +94,29 @@ function App() {
     }
   }
 
+  function selectQuestions(f: File | undefined) {
+    if (!f) return
+    if (!f.name.toLowerCase().endsWith('.csv')) {
+      setAnswersError('Please choose a .csv file.')
+      return
+    }
+    setAnswersError(null)
+    setQuestionsFile(f)
+  }
+
+  async function onDownloadAnswers() {
+    if (!questionsFile || answering) return
+    setAnswering(true)
+    setAnswersError(null)
+    try {
+      await downloadAnswersCsv(questionsFile)
+    } catch (err) {
+      setAnswersError((err as Error).message)
+    } finally {
+      setAnswering(false)
+    }
+  }
+
   function onSubmit(e: FormEvent) {
     e.preventDefault()
     send(question)
@@ -112,6 +141,46 @@ function App() {
           ⬇ Download CSV of all uploaded bills
         </a>
       </header>
+
+      <section className="card questions-card">
+        <div className="questions-text">
+          <h2>Answer a questions CSV</h2>
+          <p className="muted">
+            Upload a CSV with the columns <code>bill_id,question_id,question,answer</code> (e.g. level2.csv).
+            Questions are answered for bills you have uploaded, matched by file name
+            (<code>IESCO_0002</code> ↔ <code>IESCO_0002.png</code>); other rows are left blank.
+          </p>
+        </div>
+        <div
+          className={`questions-drop ${questionsDragging ? 'dragging' : ''}`}
+          onClick={() => questionsInput.current?.click()}
+          onDragOver={(e) => { e.preventDefault(); setQuestionsDragging(true) }}
+          onDragLeave={() => setQuestionsDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault()
+            setQuestionsDragging(false)
+            selectQuestions(e.dataTransfer.files?.[0])
+          }}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && questionsInput.current?.click()}
+        >
+          {questionsFile
+            ? <>📄 <strong>{questionsFile.name}</strong> · click to change</>
+            : <><strong>Click to choose</strong> or drag &amp; drop a .csv file</>}
+          <input
+            ref={questionsInput}
+            type="file"
+            accept=".csv,text/csv"
+            hidden
+            onChange={(e) => selectQuestions(e.target.files?.[0])}
+          />
+        </div>
+        <button className="primary" disabled={!questionsFile || answering} onClick={onDownloadAnswers}>
+          {answering ? (<><span className="spinner" /> Answering…</>) : '⬇ Answer & download CSV'}
+        </button>
+        {answersError && <p className="error">{answersError}</p>}
+      </section>
 
       {!bill ? (
         <section className="card upload-card">

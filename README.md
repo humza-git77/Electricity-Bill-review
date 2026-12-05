@@ -208,10 +208,26 @@ Other scripts: `npm run build` (production build to `frontend/dist`), `npm run l
 |---|---|---|---|
 | `POST` | `/api/bills` | multipart `file` (PNG, also JPEG/WEBP, max 5 MB) | `{ billId, fileName, summary, extracted }` |
 | `GET` | `/api/bills/export.csv` | none | CSV: `file_name,bill_json`, one row per uploaded bill |
+| `POST` | `/api/bills/answers.csv` | multipart `file`: questions CSV (max 1 MB) | The same CSV with the `answer` column filled in (see below); `400` if the format is wrong |
 | `POST` | `/api/bills/{billId}/questions` | `{ "question": "..." }` | `{ question, answer }` |
 | `DELETE` | `/api/bills/{billId}` | none | `204` |
 
 Errors return `{ "error": "..." }`.
+
+### Answering a questions CSV (e.g. `level2.csv`)
+
+The **Answer a questions CSV** box in the UI uploads a CSV to `POST /api/bills/answers.csv` and
+downloads the answered file:
+
+1. The CSV must have exactly the header `bill_id,question_id,question,answer`. Every row needs
+   4 columns and a non-empty `bill_id`, `question_id` and `question`, and a `bill_id` + `question_id`
+   pair may appear only once. Otherwise the request fails with `400` and a message saying what is wrong.
+2. Each `bill_id` is matched to an uploaded bill whose file name without its extension is the same
+   (case-insensitive). For example, `IESCO_0002` matches `IESCO_0002.png`. If a file was uploaded more than once, the latest upload is used.
+3. For every matched bill, all of its questions go to the AI in one request with the bill image.
+   Bills are answered in parallel, and answers are cached, so answering the same questions again is instant.
+4. The file is returned with the same name, columns, rows and order. Rows for bills that were not
+   uploaded keep an empty `answer`.
 
 ## Configuration
 

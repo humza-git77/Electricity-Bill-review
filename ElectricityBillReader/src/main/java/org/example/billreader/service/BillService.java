@@ -23,7 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
 @Service
 public class BillService {
 
-    private static final String SYSTEM_PROMPT = """
+    static final String SYSTEM_PROMPT = """
             You are an assistant that reads electricity bills from images.
             Read only the billing information: billing period, meter readings, units consumed,
             charges, taxes and payable amounts (and related dates such as the due date).
@@ -94,7 +94,8 @@ public class BillService {
         }
 
         sessions.put(session.id(), session);
-        records.add(new BillRecord(session.id(), fileName, Instant.now(), extractor.toJson(extracted)));
+        records.add(new BillRecord(session.id(), fileName, Instant.now(), extractor.toJson(extracted),
+                contentType, bytes));
         return new UploadResult(session, summary, extracted);
     }
 
