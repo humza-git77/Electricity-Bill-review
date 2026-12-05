@@ -1,4 +1,5 @@
 # Electricity Bill Review
+# Video Link to the Demo : https://www.loom.com/share/9fbdea90aa2d459e96a92a2adfc14f17
 
 Upload a picture of an electricity bill, get a plain-language summary, and ask follow-up questions about it.
 The bill is read by an AI model chosen in `application.properties`: Claude (Anthropic Java SDK) or any
