@@ -2,6 +2,7 @@ package org.example.billreader.controller;
 
 import org.example.billreader.ai.AiProvider;
 import org.example.billreader.ai.AiProviderException;
+import org.example.billreader.ocr.OcrException;
 import org.example.billreader.model.Dtos.AskRequest;
 import org.example.billreader.model.Dtos.AskResponse;
 import org.example.billreader.model.Dtos.ErrorResponse;
@@ -133,6 +134,13 @@ public class BillController {
                         .body(new ErrorResponse(provider + " API error: " + e.getMessage()));
             }
         };
+    }
+
+    @ExceptionHandler(OcrException.class)
+    public ResponseEntity<ErrorResponse> onOcr(OcrException e) {
+        log.error("OCR failed", e);
+        return ResponseEntity.unprocessableEntity()
+                .body(new ErrorResponse("Could not read text from the bill image: " + e.getMessage()));
     }
 
     @ExceptionHandler({IllegalArgumentException.class, IllegalStateException.class})

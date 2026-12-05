@@ -2,6 +2,8 @@ package org.example.billreader.service;
 
 import org.example.billreader.ai.AiProvider;
 import org.example.billreader.ai.ChatMessage;
+import org.example.billreader.ocr.OcrProperties;
+import org.example.billreader.ocr.TesseractOcr;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -20,7 +22,8 @@ class BillServiceTest {
             return history.getLast().hasImage() ? "{}" : "A" + answers.incrementAndGet();
         }
     };
-    private final BillService service = new BillService(ai, new BillExtractor(ai));
+    private final BillService service = new BillService(ai, new BillExtractor(ai),
+            new TesseractOcr(new OcrProperties(false, null, null, null, null)));
 
     @Test
     void recordsAskedQuestionsPerBillInOrderAsked() {

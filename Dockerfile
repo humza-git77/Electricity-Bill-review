@@ -26,7 +26,8 @@ RUN mvn -B -q -DskipTests package
 # ---------- 3. Runtime ----------
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
-RUN addgroup -S app && adduser -S app -G app
+# Tesseract OCR reads the bill images (see ocr.* in application.properties)
+RUN apk add --no-cache tesseract-ocr tesseract-ocr-data-eng     && addgroup -S app && adduser -S app -G app
 COPY --from=backend /app/backend/target/*.jar app.jar
 USER app
 

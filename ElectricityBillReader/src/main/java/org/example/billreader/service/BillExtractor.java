@@ -1,7 +1,6 @@
 package org.example.billreader.service;
 
 import org.example.billreader.ai.AiProvider;
-import org.example.billreader.ai.ChatMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -19,7 +18,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Extracts non-identifying billing data from a bill image as JSON with a fixed body:
+ * Extracts non-identifying billing data from a bill (its image, or the text OCR read from it) as JSON with a fixed body:
  * <pre>
  * { "provider": "KE | LESCO | IESCO", "tariff", "sanctioned_load_kw", "bill_month": "YYYY-MM",
  *   "reading_date", "issue_date", "due_date": "YYYY-MM-DD", "previous_reading", "current_reading",
@@ -46,12 +45,17 @@ public class BillExtractor {
     private static final Pattern NUMBER = Pattern.compile("-?\\d+(\\.\\d+)?");
 
     private static final String SYSTEM_PROMPT = """
-            You extract structured data from electricity bill images and reply with JSON only:
+            You extract structured data from electricity bills and reply with JSON only:
             a single JSON object, no Markdown code fences, no commentary.
+            The bill is given either as an image or as text read from the image by OCR. OCR text can
+            contain misread characters, stray symbols and a scrambled layout: a label and its value may
+            be on different lines or out of order. Use the surrounding labels and the arithmetic of the
+            bill (e.g. present minus previous reading = units) to match values to fields. If a value
+            cannot be determined with confidence, use null.
             """;
 
     private static final String EXTRACT_PROMPT = """
-            Extract the billing details from this electricity bill into exactly this JSON structure:
+            Extract the billing details from the electricity bill above into exactly this JSON structure:
 
             {
               "provider": null,
@@ -102,7 +106,7 @@ public class BillExtractor {
             - Do NOT include any personal or identifying information: no customer names, addresses,
               phone numbers, emails, account / consumer / reference numbers, meter serial numbers,
               barcodes or QR contents.
-            - If the image is not an electricity bill, return the structure with every value null
+            - If this is not an electricity bill, return the structure with every value null
               and "charges": [] and "taxes": [].
             """;
 
@@ -117,9 +121,8 @@ public class BillExtractor {
      * Returns the extracted data in the fixed body. If the model's reply is not valid JSON, returns
      * an object with an {@code extraction_error} field instead of failing the upload.
      */
-    public JsonNode extract(String contentType, byte[] bytes) {
-        String reply = ai.chat(SYSTEM_PROMPT, List.of(
-                ChatMessage.user(EXTRACT_PROMPT, new ChatMessage.Image(contentType, bytes))));
+    public JsonNode extract(BillContent bill) {
+        String reply = ai.chat(SYSTEM_PROMPT, List.of(bill.withPrompt(EXTRACT_PROMPT)));
         try {
             JsonNode node = json.readTree(stripToObject(reply));
             if (node != null && node.isObject()) return normalize(node);

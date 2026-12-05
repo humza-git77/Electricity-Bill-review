@@ -2,6 +2,7 @@ package org.example.billreader.service;
 
 import org.example.billreader.ai.AiProvider;
 import org.example.billreader.ai.ChatMessage;
+import org.example.billreader.ocr.TesseractOcr;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 
@@ -26,7 +27,11 @@ import java.util.concurrent.ConcurrentHashMap;
 public class BillService {
 
     private static final String SYSTEM_PROMPT = """
-            You are an assistant that reads electricity bills from images.
+            You are an assistant that reads electricity bills.
+            The bill is given either as an image or as text read from the image by OCR. OCR text can
+            contain misread characters, stray symbols and a scrambled layout: a label and its value may
+            be on different lines or out of order. Use the surrounding labels and the bill's arithmetic
+            to match values to labels, and treat a value you cannot match with confidence as unreadable.
             Read only the billing information: billing period, meter readings, units consumed,
             charges, taxes and payable amounts (and related dates such as the due date).
             Answer only from what is visible on the bill. If a value is not on the bill or is
@@ -42,7 +47,7 @@ public class BillService {
             """;
 
     private static final String SUMMARY_PROMPT = """
-            This image is an electricity bill. Extract the billing details as a short Markdown summary
+            The bill above is an electricity bill. Extract the billing details as a short Markdown summary
             with these headings where the information exists:
             - Billing Period (bill month, reading/issue dates)
             - Meter Readings (previous, present, multiplying factor if shown)
@@ -53,13 +58,14 @@ public class BillService {
             Omit headings for information that is not on the bill.
             Do not include any personal information: no names, addresses, CNICs, phone numbers,
             or account/consumer/reference numbers.
-            If the image is not an electricity bill, say so in one sentence.
+            If it is not an electricity bill, say so in one sentence.
             """;
 
     private static final Set<String> SUPPORTED_TYPES = Set.of("image/png", "image/jpeg", "image/webp");
 
     private final AiProvider ai;
     private final BillExtractor extractor;
+    private final TesseractOcr ocr;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     private final Map<String, BillSession> sessions = new ConcurrentHashMap<>();
     /** Extracted data for every uploaded bill; kept even after a bill's chat is closed. */
@@ -67,9 +73,10 @@ public class BillService {
     /** Questions asked in the chat, oldest first; kept even after a bill's chat is closed. */
     private final List<AskedQuestion> asked = new CopyOnWriteArrayList<>();
 
-    public BillService(AiProvider ai, BillExtractor extractor) {
+    public BillService(AiProvider ai, BillExtractor extractor, TesseractOcr ocr) {
         this.ai = ai;
         this.extractor = extractor;
+        this.ocr = ocr;
     }
 
     /** Result of uploading a bill: its chat session, Markdown summary and extracted JSON. */
@@ -81,15 +88,18 @@ public class BillService {
 
     /**
      * Creates a session for the uploaded bill, asks the AI provider for a summary and, in parallel,
-     * extracts the non-identifying billing data as JSON.
+     * extracts the non-identifying billing data as JSON. With OCR enabled the bill is read once with
+     * Tesseract and only its text is sent to the AI; otherwise the image itself is sent.
      */
     public UploadResult upload(String fileName, String contentType, byte[] bytes) {
+        BillContent bill = ocr.enabled()
+                ? BillContent.ofOcrText(ocr.read(bytes))
+                : BillContent.ofImage(contentType, bytes);
         BillSession session = new BillSession(UUID.randomUUID().toString(), fileName);
         CompletableFuture<JsonNode> extraction =
-                CompletableFuture.supplyAsync(() -> extractor.extract(contentType, bytes), executor);
+                CompletableFuture.supplyAsync(() -> extractor.extract(bill), executor);
 
-        String summary = send(session,
-                ChatMessage.user(SUMMARY_PROMPT, new ChatMessage.Image(contentType, bytes)));
+        String summary = send(session, bill.withPrompt(SUMMARY_PROMPT));
         JsonNode extracted;
         try {
             extracted = extraction.join();

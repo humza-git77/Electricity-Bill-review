@@ -1,6 +1,7 @@
 package org.example.billreader.config;
 
 import org.example.billreader.ai.AiProperties;
+import org.example.billreader.ocr.OcrProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -8,7 +9,7 @@ import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 @Configuration
-@EnableConfigurationProperties(AiProperties.class)
+@EnableConfigurationProperties({AiProperties.class, OcrProperties.class})
 public class WebConfig {
 
     /** Allow the Vite dev server to call the API directly (the dev proxy also covers this). */

@@ -7,7 +7,7 @@ import java.util.List;
 
 /**
  * One uploaded bill plus its conversation with the AI provider. The first user message holds
- * the bill image, so every follow-up question is answered with the bill in context.
+ * the bill (its image, or its OCR text), so every follow-up question is answered with the bill in context.
  */
 public class BillSession {
     private final String id;
